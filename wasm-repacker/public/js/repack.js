@@ -295,9 +295,38 @@ export class Repacker {
     await Promise.all(todo.map(async (fn) => { this.out.set(fn.path, await fn()); }));
   }
 
+  // The game executable: the one picked on the page, else the bundled prebuilt one.
+  getElf() {
+    this._elf ??= (async () => {
+      if (this.elf) return this.elf;
+      const m = this.manifest;
+      const blob = await this.bundled('', m.elfFile || m.elf);
+      // Bundled gzipped. Check the magic rather than the name: a server may already
+      // have sent it with Content-Encoding: gzip, in which case the browser inflated it.
+      const magic = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+      if (magic[0] !== 0x1f || magic[1] !== 0x8b) return blob;
+      return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+    })();
+    return this._elf;
+  }
+
+  // gzip of the executable (gzip -9 -c $(TARGET) > $(REPACK_GTA_DIR)/$(PROJECT_NAME).elf.gz)
+  async getElfGz() {
+    if (!this.elf) {
+      // the bundled file is already that, unless the server/browser inflated it in transit
+      const blob = await this.bundled('', this.manifest.elfFile);
+      const magic = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+      if (magic[0] === 0x1f && magic[1] === 0x8b) return blob;
+    }
+    const elf = await this.getElf();
+    return new Response(elf.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  }
+
   // Files the disc targets add on top of the repack (see $(PROJECT_NAME).cdi).
   async addDiscExtras() {
     const m = this.manifest;
+    // like the Makefile: the gzipped elf goes on the disc too, for matching symbols
+    this.out.set(m.elf + '.gz', await this.getElfGz());
     for (const a of m.bundled.assets) {
       if (/\.(b|PVR|ico)$/.test(a)) this.out.set(a, await this.bundled('assets', a));
     }
@@ -309,7 +338,7 @@ export class Repacker {
   async buildCdi() {
     const m = this.manifest, phase = 'Disc image';
     this._tick(phase, 1);
-    const elf = this.elf || await this.bundled('', m.elf);
+    const elf = await this.getElf();
     const files = [{ path: 'game.elf', data: elf }];
     let blocks = 0;
     for (const [path, blob] of this.out) {

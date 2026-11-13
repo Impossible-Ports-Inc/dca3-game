@@ -8,6 +8,7 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -113,7 +114,9 @@ if (!elfSrc) {
   console.error(`error: ${elfName} not found. Put a prebuilt elf in wasm-repacker/build/ (or build it in ${game}/).`);
   process.exit(1);
 }
-fs.copyFileSync(elfSrc, path.join(dataDir, elfName));
+// Stored gzipped (it is mostly debug info); the page inflates it with DecompressionStream.
+const elfFile = `${elfName}.gz`;
+fs.writeFileSync(path.join(dataDir, elfFile), zlib.gzipSync(fs.readFileSync(elfSrc), { level: 9 }));
 
 // Source archive that the Makefile puts on the disc.
 const gitVersion = vars.GIT_VERSION || 'NO_GIT';
@@ -148,7 +151,8 @@ const manifest = {
   discSerial: vars.DISC_SERIAL,
   releaseDate: vars.RELEASE_DATE,
   gitVersion,
-  elf: elfName,
+  elf: elfName,       // name of the executable, also its file name on the disc
+  elfFile,            // bundled (gzipped) copy in data/
   sourceZip,
   defaultRes: vars.DEFAULT_RES,
   pvrEncoder: vars.PVR_ENCODER,
@@ -174,4 +178,4 @@ const manifest = {
 };
 fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifest));
 console.log(`wrote ${path.relative(root, dataDir)}/manifest.json (${gitVersion}); ` +
-  `${gamefiles.length} gamefiles, ${assets.length} assets, ${elfName}${sourceZip ? ', ' + sourceZip : ''}`);
+  `${gamefiles.length} gamefiles, ${assets.length} assets, ${elfFile}${sourceZip ? ', ' + sourceZip : ''}`);

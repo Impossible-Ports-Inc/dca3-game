@@ -55,6 +55,13 @@ Audio quality is the Makefile's `FOR_DISC` (0 stereo, 2 mono, 1 mono at a
 quarter of the sample rate); each is offered without data track padding (ODE /
 emulator, the Makefile's `-N`) and with it (CD-R).
 
+## Executable
+
+The prebuilt elf is bundled gzipped (`data/<name>.elf.gz`) and inflated in the
+page with `DecompressionStream` to make `1ST_READ.BIN`. Like the Makefiles do,
+the gzipped elf is also put on the disc as `<name>.elf.gz`, for matching
+symbols.
+
 ## Mods
 
 The second drop zone takes a folder laid out like `GTA_MOD_DIR`:
