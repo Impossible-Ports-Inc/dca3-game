@@ -149,6 +149,11 @@ export async function runTool(baseUrl, job) {
     print: (s) => { log.push(s); if (job.echo) console.log(s); },
     printErr: (s) => log.push(s),
     instantiateWasm(imports, done) {
+      // A module that still defines its own memory would silently ignore ours.
+      if (!WebAssembly.Module.imports(wasmModule).some((i) => i.kind === 'memory')) {
+        instantiateFailed(new Error(`${job.tool}.wasm was not built with -sIMPORTED_MEMORY`));
+        return {};
+      }
       WebAssembly.instantiate(wasmModule, imports)
         .then((instance) => done(instance, wasmModule), instantiateFailed);
       return {};

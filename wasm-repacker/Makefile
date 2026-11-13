@@ -114,7 +114,7 @@ $(BUILD)/shims/%.o: src/%.c
 
 $(WASM)/texconv.mjs: $(TEXCONV_OBJS) $(PVRTEX_OBJS) $(BUILD)/shims/texconv_system.o
 	@mkdir -p $(@D)
-	$(EMXX) -O3 -o $@ $^ $(EM_LDFLAGS) -sINITIAL_MEMORY=64MB
+	$(EMXX) -O3 -o $@ $(filter %.o,$^) $(EM_LDFLAGS) -sINITIAL_MEMORY=64MB
 
 -include $(TEXCONV_OBJS:.o=.d)
 
@@ -166,7 +166,11 @@ $(MK_OBJ)/%.o: $(MKDCDISC_DIR)/.fetched-$(MKDCDISC_REV) $(MK_OBJ)/gen/version.h
 # "thread" inline instead so the page needs no SharedArrayBuffer / COOP+COEP.
 $(WASM)/mkdcdisc.mjs: $(MK_OBJS) $(BUILD)/shims/mkdcdisc_shim.o
 	@mkdir -p $(@D)
-	$(EMXX) -O2 $(EXC) -o $@ $^ $(EM_LDFLAGS) -Wl,--wrap=iso_write_opts_new -Wl,--wrap=pthread_cond_wait
+	$(EMXX) -O2 $(EXC) -o $@ $(filter %.o,$^) $(EM_LDFLAGS) -Wl,--wrap=iso_write_opts_new -Wl,--wrap=pthread_cond_wait
+
+# Relink when the flags in this file change. (Kept below the tool rules so
+# that the source stays each tool's first prerequisite.)
+$(TOOL_MODULES): Makefile
 
 #### Data: manifest (lists from the Makefile), gamefiles, assets, elf ####
 
