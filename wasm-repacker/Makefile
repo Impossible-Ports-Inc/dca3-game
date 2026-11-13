@@ -167,7 +167,8 @@ $(WASM)/mkdcdisc.mjs: $(MK_OBJS) $(BUILD)/shims/mkdcdisc_shim.o
 
 #### Data: manifest (lists from the Makefile), gamefiles, assets, elf ####
 
-$(DATA)/manifest.json: scripts/gen.mjs ../$(GAME)/Makefile $(wildcard ../$(GAME)/*.mk) $(wildcard $(BUILD)/*.elf)
+# Always regenerated: it embeds the git version and the source archive of HEAD.
+$(DATA)/manifest.json: FORCE
 	$(NODE) scripts/gen.mjs data $(GAME)
 
 # Self-contained copy of the finished site, ready to upload to any static host.
@@ -186,4 +187,6 @@ clean:
 distclean: clean
 	rm -rf $(MKDCDISC_DIR)
 
-.PHONY: all game dist serve clean distclean
+FORCE:
+
+.PHONY: all game dist serve clean distclean FORCE
