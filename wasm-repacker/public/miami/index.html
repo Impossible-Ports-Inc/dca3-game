@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCA3 repacker - Miami</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<main>
+  <h1>DCA3 repacker <small id="version"></small></h1>
+  <p class="lead">Converts your own copy of the PC game into a Dreamcast <code>.cdi</code>, right in the browser.
+    Nothing is uploaded: every file is processed locally on your machine.</p>
+
+  <div class="drops">
+    <div class="drop" id="drop-game" tabindex="0">
+      <div class="title">Drop your game folder here</div>
+      <div class="hint">the folder that contains <code>models</code>, <code>audio</code>, <code>data</code>, <code>anim</code>, &hellip;<br>or click to choose it</div>
+      <div class="status"></div>
+      <input type="file" id="pick-game" webkitdirectory hidden>
+    </div>
+    <div class="drop" id="drop-mod" tabindex="0">
+      <div class="title">Mod files <span class="hint">(optional)</span></div>
+      <div class="hint">a mod folder with <code>img</code>, <code>cuts</code>, <code>sfx</code> and/or <code>loose</code> subfolders</div>
+      <div class="status"></div>
+      <input type="file" id="pick-mod" webkitdirectory hidden>
+    </div>
+  </div>
+
+  <div class="options">
+    <label>Disc image for
+      <select id="for-disc">
+        <optgroup label="GDEMU / ODE / emulator (no padding)">
+          <option value="0n">ODE: stereo audio, best quality (~1.8 GB)</option>
+          <option value="2n">ODE: mono audio (~1.1 GB)</option>
+          <option value="1n">ODE: mono low-rate audio (~0.5 GB)</option>
+        </optgroup>
+        <optgroup label="CD-R (data track padded for burning)">
+          <option value="0p">CD-R: stereo audio (~1.8 GB, too big for a CD-R)</option>
+          <option value="2p">CD-R: mono audio (~1.1 GB, too big for a CD-R)</option>
+          <option value="1p">CD-R: mono low-rate audio (~700 MB)</option>
+        </optgroup>
+      </select>
+    </label>
+    <label>Parallel jobs <input type="number" id="jobs" min="1" max="64"></label>
+    <label>Custom executable (.elf, optional) <input type="file" id="elf" accept=".elf"></label>
+    <button id="start" disabled>Build .cdi</button>
+    <button id="cancel" class="secondary" hidden>Cancel</button>
+  </div>
+
+  <div id="progress"></div>
+  <div id="result"></div>
+  <div id="error"></div>
+
+  <details id="log-box">
+    <summary>Log</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <footer>
+    <ul>
+      <li>Needs a desktop browser (Chrome, Edge or Firefox) and roughly 6 GB of free memory. It takes a minute or two on a fast machine; keep this tab in the foreground.</li>
+      <li>This runs the same tools as the project's <code>make cdi-prebuilt</code>, compiled to WebAssembly.</li>
+      <li>Use a normal browser window, not a private/incognito one: the large disc images need the browser's on-disk storage.</li>
+      <li>You need to own the original game; it is not included on this page.</li>
+    </ul>
+  </footer>
+</main>
+<script type="module">
+  import { startApp } from '../js/app.js';
+  startApp({ title: 'Miami', required: 'models/gta3.img' });
+</script>
+</body>
+</html>
