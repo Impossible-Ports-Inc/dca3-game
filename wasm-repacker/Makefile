@@ -49,10 +49,13 @@ endif
 
 # Common link flags: every tool is an ES module factory; the page instantiates
 # a fresh copy per invocation, exactly like running the native binary once.
+# The memory is imported so that a worker can hand the same (re-zeroed) one to
+# every run: browsers limit how many wasm memories may be alive at once.
 EM_LDFLAGS := \
 	-sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node \
 	-sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB \
 	-sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 \
+	-sIMPORTED_MEMORY=1 -sEXPORTED_FUNCTIONS=_main,_sbrk \
 	-sEXPORTED_RUNTIME_METHODS=callMain,FS,WORKERFS,ENV -lworkerfs.js
 
 EXC := -fwasm-exceptions

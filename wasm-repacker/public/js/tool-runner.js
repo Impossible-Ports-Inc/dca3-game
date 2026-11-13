@@ -110,21 +110,50 @@ function addReadAhead(WORKERFS) {
   };
 }
 
+// One wasm memory per worker, shared by all tool runs in it. Browsers reserve
+// a lot of address space per WebAssembly.Memory and cap the total (Chrome: about
+// a hundred alive at once); creating one per run exhausts that long before the
+// garbage collector gets around to the dead ones.
+// Before each run the part the previous run used is zeroed, so the tool starts
+// from the same state as in a new memory.
+const PAGE = 65536;
+const INITIAL_PAGES = (64 << 20) / PAGE;  // >= the largest -sINITIAL_MEMORY of the tools
+const MAX_PAGES = (4 * 2 ** 30) / PAGE;   // == -sMAXIMUM_MEMORY
+const RECYCLE_ABOVE = 512 << 20;          // a memory grown past this is not worth keeping
+let memory = null;
+let dirtyTop = 0;
+
+function acquireMemory() {
+  if (memory && memory.buffer.byteLength > RECYCLE_ABOVE) memory = null;
+  if (!memory) {
+    memory = new WebAssembly.Memory({ initial: INITIAL_PAGES, maximum: MAX_PAGES });
+  } else if (dirtyTop > 0) {
+    new Uint8Array(memory.buffer, 0, Math.min(dirtyTop, memory.buffer.byteLength)).fill(0);
+  }
+  dirtyTop = memory.buffer.byteLength; // until the run reports how much it really used
+  return memory;
+}
+
 export async function runTool(baseUrl, job) {
   const { factory, wasmModule } = await loadTool(baseUrl, job.tool);
   const log = [];
-  const M = await factory({
+  const wasmMemory = acquireMemory();
+  let instantiateFailed;
+  const failed = new Promise((_, reject) => { instantiateFailed = reject; });
+  const M = await Promise.race([failed, factory({
     noInitialRun: true,
+    wasmMemory,
     thisProgram: job.tool,
     // The environment is captured during startup, so it has to be set before the runtime initializes.
     preRun: [(mod) => Object.assign(mod.ENV, job.env || {})],
     print: (s) => { log.push(s); if (job.echo) console.log(s); },
     printErr: (s) => log.push(s),
     instantiateWasm(imports, done) {
-      WebAssembly.instantiate(wasmModule, imports).then((instance) => done(instance, wasmModule));
+      WebAssembly.instantiate(wasmModule, imports)
+        .then((instance) => done(instance, wasmModule), instantiateFailed);
       return {};
     },
-  });
+  })]);
   const { FS } = M;
 
   FS.mkdir('/work');
@@ -166,7 +195,12 @@ export async function runTool(baseUrl, job) {
     code = -1;
   }
 
+  // Everything a run touches lies below the top of its heap.
+  try { dirtyTop = M._sbrk(0) >>> 0; } catch (e) { dirtyTop = wasmMemory.buffer.byteLength; }
+
   const result = { code, outputs: [], log: '' };
+  // tell the pool when this worker's memory has grown big, so it can start a fresh worker
+  if (wasmMemory.buffer.byteLength > RECYCLE_ABOVE) result.recycle = true;
   if (code === 0) {
     const collect = (path) => {
       try {

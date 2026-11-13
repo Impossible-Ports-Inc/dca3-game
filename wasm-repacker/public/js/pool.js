@@ -13,15 +13,25 @@ export class ToolPool {
     this.pending = new Map();
     this.nextId = 1;
     this.dead = null;
-    const make = createWorker ||
+    this.make = createWorker ||
       (() => new Worker(new URL('./tool-worker.js', import.meta.url), { type: 'module' }));
-    for (let i = 0; i < size; i++) {
-      const w = make();
-      w.onmessage = (ev) => this._done(w, ev.data);
-      w.onerror = (ev) => this._fail(new Error('worker error: ' + (ev.message || ev)));
-      this.workers.push(w);
-      this.idle.push(w);
-    }
+    for (let i = 0; i < size; i++) this.idle.push(this._spawn());
+  }
+
+  _spawn() {
+    const w = this.make();
+    w.onmessage = (ev) => this._done(w, ev.data);
+    w.onerror = (ev) => this._fail(new Error('worker error: ' + (ev.message || ev)));
+    this.workers.push(w);
+    return w;
+  }
+
+  // Terminating a worker is the one way to give its wasm memory back right away.
+  _replace(w) {
+    w.terminate();
+    this.workers[this.workers.indexOf(w)] = null;
+    this.workers = this.workers.filter(Boolean);
+    return this._spawn();
   }
 
   // job: see tool-runner.js. opts: { mem: estimated bytes, priority: higher runs first }
@@ -58,8 +68,14 @@ export class ToolPool {
     if (!item) return;
     this.pending.delete(msg.id);
     this.memInUse -= item.mem;
-    this.idle.push(w);
-    if (msg.error) {
+    const outOfMemory = msg.error && /out of memory|cannot allocate|cannot enlarge|oom/i.test(msg.error);
+    this.idle.push(outOfMemory || msg.result?.recycle ? this._replace(w) : w);
+    if (outOfMemory && !item.retried && !(item.job.files || []).some((f) => f.transfer)) {
+      // memory pressure from other jobs: try once more, on its own
+      item.retried = true;
+      item.mem = Math.max(item.mem, this.memBudget);
+      this.queue.unshift(item);
+    } else if (msg.error) {
       item.reject(new Error(`${item.job.tool}: ${msg.error}`));
     } else if (msg.result.code !== 0) {
       item.reject(new Error(
@@ -79,7 +95,7 @@ export class ToolPool {
 
   terminate() {
     this._fail(new Error('cancelled'));
-    for (const w of this.workers) w.terminate();
+    for (const w of this.workers) w?.terminate();
     this.workers = [];
     this.idle = [];
   }
