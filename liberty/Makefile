@@ -238,7 +238,8 @@ $(PROJECT_NAME).ds.iso: IP.BIN 1ST_READ.BIN $(REPACK_DIR)/repacked $(REPACK_GTA_
 $(PROJECT_NAME)-prebuilt.ds.iso: IP.BIN 1ST_READ_PREBUILT.BIN $(REPACK_DIR)/repacked $(REPACK_GTA_DIR)/GTA3SF8.b $(REPACK_GTA_DIR)/0GDTEX.PVR $(REPACK_GTA_DIR)/settings.ico
 	rm -f $(PROJECT_NAME)-prebuilt.ds.iso
 	rm -f $(REPACK_GTA_DIR)/1ST_READ.BIN
-	cp 1ST_READ_PREBUILT.BIN $(REPACK_GTA_DIR)/1ST_READ.BIN
+	# DreamShell wants the unscrambled binary (made along with 1ST_READ_PREBUILT.BIN)
+	cp $(TARGET)-prebuilt.bin $(REPACK_GTA_DIR)/1ST_READ.BIN
 	gzip -9 -n -c $(TARGET) > $(REPACK_GTA_DIR)/$(PROJECT_NAME).elf.gz
 	mkisofs -V $(PROJECT_NAME) -G IP.BIN -r -J -l -o $(PROJECT_NAME)-prebuilt.ds.iso $(REPACK_GTA_DIR)
 

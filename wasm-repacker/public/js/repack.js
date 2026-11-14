@@ -11,6 +11,32 @@ const basename = (p) => p.slice(p.lastIndexOf('/') + 1);
 const stem = (p) => { const b = basename(p); return b.includes('.') ? b.slice(0, b.lastIndexOf('.')) : b; };
 const toBlob = (u8) => new Blob([u8]);
 
+// The raw program image of a Dreamcast elf, like `kos-objcopy -R .stack -O binary`
+// (and mkdcdisc's own elf loader): the file contents of the loadable segments, laid
+// out from the load address 0x8c010000.
+const DC_LOAD_ADDR = 0x8c010000;
+export async function elfToBin(elfBlob) {
+  const buf = await elfBlob.arrayBuffer();
+  const dv = new DataView(buf);
+  if (dv.getUint32(0) !== 0x7f454c46 || dv.getUint8(4) !== 1 || dv.getUint8(5) !== 1) {
+    throw new Error('the executable is not a 32-bit little-endian ELF file');
+  }
+  const phoff = dv.getUint32(28, true), phentsize = dv.getUint16(42, true), phnum = dv.getUint16(44, true);
+  const segs = [];
+  for (let i = 0; i < phnum; i++) {
+    const o = phoff + i * phentsize;
+    const type = dv.getUint32(o, true), offset = dv.getUint32(o + 4, true);
+    const paddr = dv.getUint32(o + 12, true), filesz = dv.getUint32(o + 16, true);
+    if (type === 1 /* PT_LOAD */ && paddr >= DC_LOAD_ADDR && filesz > 0) segs.push({ offset, paddr, filesz });
+  }
+  if (!segs.length) throw new Error('the executable has no loadable segments');
+  const start = Math.min(...segs.map((s) => s.paddr)), end = Math.max(...segs.map((s) => s.paddr + s.filesz));
+  if (start !== DC_LOAD_ADDR) throw new Error(`the executable starts at 0x${start.toString(16)}, expected 0x8c010000`);
+  const bin = new Uint8Array(end - start);
+  for (const s of segs) bin.set(new Uint8Array(buf, s.offset, s.filesz), s.paddr - start);
+  return bin;
+}
+
 // Can this browser run 64-bit wasm (a memory and a table with 64-bit limits)?
 let wasm64;
 export function hasWasm64() {
@@ -352,16 +378,21 @@ export class Repacker {
   // ---- disc image --------------------------------------------------------
 
   // .cdi: mkdcdisc, as in the $(PROJECT_NAME)-prebuilt.cdi target.
-  // DreamShell .iso: what $(PROJECT_NAME)-prebuilt.ds.iso makes with mkisofs, i.e. the same
-  // tree and (scrambled) 1ST_READ.BIN as a plain single-session ISO starting at LBA 0, never
-  // padded. mkdcdisc has no .iso output format, but its data/data layout masters the data
-  // track at LBA 0 and --dump-iso writes that track out; the .cdi it also makes is dropped.
+  // DreamShell .iso: what $(PROJECT_NAME).ds.iso makes with mkisofs, i.e. the same tree as a
+  // plain single-session ISO starting at LBA 0, never padded, with an *unscrambled*
+  // 1ST_READ.BIN (DreamShell loads it directly; only the console's CD boot wants it scrambled).
+  // mkdcdisc has no .iso output format, but its data/data layout masters the data track at
+  // LBA 0 and --dump-iso writes that track out; the .cdi it also makes is dropped.
+  // It always scrambles what it is told is unscrambled, so the plain binary is passed as
+  // "already scrambled" (-B), which it stores untouched.
   async buildDisc() {
     const dsiso = this.format === 'dsiso';
     const m = this.manifest, phase = 'Disc image';
     this._tick(phase, 1);
     const elf = await this.getElf();
-    const files = [{ path: 'game.elf', data: elf }];
+    const files = dsiso
+      ? [{ path: 'game.bin', data: new Blob([await elfToBin(elf)]) }]
+      : [{ path: 'game.elf', data: elf }];
     let bytes = 0;
     for (const [path, blob] of this.out) {
       files.push({ path: 'disc/' + path, data: blob });
@@ -373,7 +404,7 @@ export class Repacker {
     if (!pad) bytes = Math.max(bytes, 333000 * 2048);
     const cdi = `${m.projectName}.cdi`, iso = `${m.projectName}.iso`;
     const name = dsiso ? `${m.projectName}.ds.iso` : cdi;
-    const args = ['-e', '/blob/game.elf', '-o', cdi, '-D', '/blob/disc',
+    const args = [...(dsiso ? ['-B', '/blob/game.bin'] : ['-e', '/blob/game.elf']), '-o', cdi, '-D', '/blob/disc',
       ...(pad ? [pad] : []), '-n', m.projectName, '-a', m.teamName, '-s', m.discSerial, '-r', m.releaseDate,
       ...(dsiso ? ['-L', 'data-data', '--dump-iso'] : []),
       '--allow-overwrite', '--no-banner', '--color', 'never'];
