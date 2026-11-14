@@ -21,10 +21,9 @@ let total = 0;
 files.push({ path: 'game.elf', data: new Blob([fs.readFileSync(elf)]) });
 const name = path.basename(out);
 const r = await runTool(base, {
-  tool: 'mkdcdisc',
+  tool: process.env.MK64 ? 'mkdcdisc64' : 'mkdcdisc', ownMemory: !!process.env.MK64,
   args: ['-e', '/blob/game.elf', '-o', name, '-D', '/blob/disc', '--allow-overwrite', '--no-banner', '--color', 'never', ...extra],
   files, sink: name, echo: true,
-  env: { MKDCDISC_FIFO_BLOCKS: String(Math.ceil(total / 2048) + 65536) },
 });
 console.log(r.log);
 if (r.code !== 0) process.exit(1);

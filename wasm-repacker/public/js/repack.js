@@ -11,6 +11,21 @@ const basename = (p) => p.slice(p.lastIndexOf('/') + 1);
 const stem = (p) => { const b = basename(p); return b.includes('.') ? b.slice(0, b.lastIndexOf('.')) : b; };
 const toBlob = (u8) => new Blob([u8]);
 
+// Can this browser run 64-bit wasm (a memory and a table with 64-bit limits)?
+let wasm64;
+export function hasWasm64() {
+  wasm64 ??= (() => {
+    try {
+      return WebAssembly.validate(new Uint8Array([
+        0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+        4, 4, 1, 0x70, 0x04, 0,   // table section: one funcref table, i64 limits
+        5, 3, 1, 0x04, 0,         // memory section: one memory, i64 limits
+      ]));
+    } catch (e) { return false; }
+  })();
+  return wasm64;
+}
+
 // Case-insensitive view of a dropped folder: Map<lowercase relative path, File>.
 export class FileSet {
   constructor(entries = []) {
@@ -347,31 +362,52 @@ export class Repacker {
     this._tick(phase, 1);
     const elf = await this.getElf();
     const files = [{ path: 'game.elf', data: elf }];
-    let blocks = 0;
+    let bytes = 0;
     for (const [path, blob] of this.out) {
       files.push({ path: 'disc/' + path, data: blob });
-      blocks += Math.ceil(blob.size / 2048) + 2;
+      bytes += blob.size;
     }
     // Without the no-padding flag mkdcdisc pads the data track up to a 74 minute disc.
     const noPadFlag = Object.values(m.discModes).map((d) => d.padOption).find(Boolean) || '-N';
     const pad = this.padding && !dsiso ? '' : noPadFlag;
-    if (!pad) blocks = Math.max(blocks, 333000);
-    blocks += 32768 + 2048;
+    if (!pad) bytes = Math.max(bytes, 333000 * 2048);
     const cdi = `${m.projectName}.cdi`, iso = `${m.projectName}.iso`;
     const name = dsiso ? `${m.projectName}.ds.iso` : cdi;
     const args = ['-e', '/blob/game.elf', '-o', cdi, '-D', '/blob/disc',
       ...(pad ? [pad] : []), '-n', m.projectName, '-a', m.teamName, '-s', m.discSerial, '-r', m.releaseDate,
       ...(dsiso ? ['-L', 'data-data', '--dump-iso'] : []),
       '--allow-overwrite', '--no-banner', '--color', 'never'];
-    const r = await this._run(phase, {
-      tool: 'mkdcdisc', args, files, wantLog: true,
-      ...(dsiso ? { sink: iso, discard: [cdi] } : { sink: cdi }),
-      env: { MKDCDISC_FIFO_BLOCKS: String(blocks) },
-    }, { mem: blocks * 2048 * 3, priority: 20 });
+    // 32-bit wasm cannot hold a data track of 2GB or more (see the Makefile): bigger
+    // discs go to the 64-bit build, which needs WebAssembly Memory64 in the browser.
+    // Without it the 32-bit build is still tried, in case the disc just about fits.
+    const big = bytes + (48 << 20) >= 2 ** 31;
+    const use64 = big && !this.no64 && hasWasm64();
+    let notice = null;
+    if (big && !use64) {
+      notice = `This disc is ${(bytes / 2 ** 30).toFixed(2)} GB and this browser has no 64-bit WebAssembly ` +
+        '(Memory64: Chrome/Edge 133+, Firefox 134+). Trying the 32-bit disc builder, which cannot make ' +
+        'images of 2 GB and more.';
+      this.log('Warning: ' + notice);
+      this.onNotice?.(notice);
+    }
+    let r;
+    try {
+      r = await this._run(phase, {
+        tool: use64 ? 'mkdcdisc64' : 'mkdcdisc', ownMemory: use64, args, files, wantLog: true,
+        ...(dsiso ? { sink: iso, discard: [cdi] } : { sink: cdi }),
+      }, { mem: bytes * 2 + (256 << 20), priority: 20 });
+    } catch (e) {
+      if (big && !use64) {
+        throw new Error('The disc is too big for the 32-bit disc builder, and this browser has no 64-bit ' +
+          'WebAssembly (Memory64: Chrome/Edge 133+, Firefox 134+). Use a newer browser, or pick a smaller ' +
+          `audio option.\n\n${e.message}`);
+      }
+      throw e;
+    }
     this.log(r.log.split('\n').map((l) => l.split('\r').pop().replace(/\s+\d+%.*$/, '')).filter((l) => l.trim()).join('\n'));
     // e.g. "Warning: the disc is N sectors, M past the 360000 an 80-minute CD-R holds. ..."
     const warning = (/Warning: ([^]*?(?:media|disc)\.)/.exec(r.log) || [])[1]?.replace(/\s+/g, ' ') || null;
-    return { name, blob: r.sink, warning };
+    return { name, blob: r.sink, warning, notice };
   }
 
   async run() {

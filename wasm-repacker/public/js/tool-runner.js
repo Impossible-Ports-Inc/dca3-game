@@ -13,6 +13,7 @@
 //   outputDir: { dir, only? }   return every file (or just the `only` names) of a directory
 //   sink:    'big.cdi'          this output is streamed into a Blob instead of memory
 //   discard: ['unused.bin']     outputs the tool insists on writing but nobody wants
+//   ownMemory: true             the tool brings its own memory (the 64-bit mkdcdisc64)
 // }
 // returns { code, outputs: [{ path, data }], sink?: Blob, log }
 
@@ -138,12 +139,12 @@ function acquireMemory() {
 export async function runTool(baseUrl, job) {
   const { factory, wasmModule } = await loadTool(baseUrl, job.tool);
   const log = [];
-  const wasmMemory = acquireMemory();
+  const wasmMemory = job.ownMemory ? null : acquireMemory();
   let instantiateFailed;
   const failed = new Promise((_, reject) => { instantiateFailed = reject; });
   const M = await Promise.race([failed, factory({
     noInitialRun: true,
-    wasmMemory,
+    ...(wasmMemory ? { wasmMemory } : {}),
     thisProgram: job.tool,
     // The environment is captured during startup, so it has to be set before the runtime initializes.
     preRun: [(mod) => Object.assign(mod.ENV, job.env || {})],
@@ -151,7 +152,7 @@ export async function runTool(baseUrl, job) {
     printErr: (s) => log.push(s),
     instantiateWasm(imports, done) {
       // A module that still defines its own memory would silently ignore ours.
-      if (!WebAssembly.Module.imports(wasmModule).some((i) => i.kind === 'memory')) {
+      if (wasmMemory && !WebAssembly.Module.imports(wasmModule).some((i) => i.kind === 'memory')) {
         instantiateFailed(new Error(`${job.tool}.wasm was not built with -sIMPORTED_MEMORY`));
         return {};
       }
@@ -204,13 +205,17 @@ export async function runTool(baseUrl, job) {
     log.push(String(e && e.message ? e.message : e));
     code = -1;
   }
+  // A tool whose main() gets suspended and resumed (mkdcdisc) reports its status separately.
+  if (code === 0 && M._tool_exit_code) code = M._tool_exit_code();
 
   // Everything a run touches lies below the top of its heap.
-  try { dirtyTop = M._sbrk(0) >>> 0; } catch (e) { dirtyTop = wasmMemory.buffer.byteLength; }
+  if (wasmMemory) {
+    try { dirtyTop = M._sbrk(0) >>> 0; } catch (e) { dirtyTop = wasmMemory.buffer.byteLength; }
+  }
 
   const result = { code, outputs: [], log: '' };
   // tell the pool when this worker's memory has grown big, so it can start a fresh worker
-  if (wasmMemory.buffer.byteLength > RECYCLE_ABOVE) result.recycle = true;
+  if (!wasmMemory || wasmMemory.buffer.byteLength > RECYCLE_ABOVE) result.recycle = true;
   if (code === 0) {
     const collect = (path) => {
       try {

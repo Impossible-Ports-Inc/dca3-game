@@ -25,6 +25,7 @@ const browser = await chromium.launchPersistentContext(profile, { executablePath
 try {
   const page = await browser.newPage();
   await page.addInitScript(() => { window.__keepTree = true; });
+  if (process.env.NO64) await page.addInitScript(() => { window.__noWasm64 = true; });
   page.on('console', (m) => { if (m.type() === 'error') console.log('[console]', m.text().slice(0, 500)); });
   page.on('pageerror', (e) => console.log('[pageerror]', String(e).slice(0, 500)));
   await page.goto(`http://localhost:${port}/${game}/`);
@@ -46,7 +47,7 @@ try {
   clearInterval(timer);
   console.log(await page.textContent('#log'));
   const err = await page.evaluate(() => window.__error);
-  if (err) throw new Error('repack failed: ' + err);
+  if (err) { console.log('notice:', await page.textContent('#notice')); throw new Error('repack failed: ' + err); }
 
   const hashes = await page.evaluate(async () => {
     const out = {};
@@ -59,6 +60,7 @@ try {
   fs.writeFileSync(outCdi + '.sha1', Object.entries(hashes).sort().map(([p, h]) => `${h}  ${p}`).join('\n') + '\n');
 
   console.log('result:', await page.textContent('#result'));
+  console.log('notice:', await page.textContent('#notice'));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   const dl = page.waitForEvent('download');
   await page.click('#result a.dl');

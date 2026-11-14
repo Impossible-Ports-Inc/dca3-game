@@ -31,8 +31,8 @@ game executable per game in `build/` (`build/dca-liberty.elf`, `build/dca-miami.
   `public/js/repack.js`.
 * The disc image is made by [mkdcdisc](https://gitlab.com/simulant/mkdcdisc),
   fetched at a pinned revision (`MKDCDISC_REV`) and compiled unmodified.
-  `src/mkdcdisc_shim.c` runs libisofs' writer thread inline so no
-  SharedArrayBuffer/COOP/COEP is needed. Note that it is invoked with `-D`
+  `src/mkdcdisc_shim.c` runs libisofs' writer thread as a fiber (Asyncify),
+  so no SharedArrayBuffer/COOP/COEP is needed. Note that it is invoked with `-D`
   (directory contents): current mkdcdisc versions keep the directory name with
   `-d`, even with a trailing slash.
 * `src/texconv_system.c` replaces `system("../vendor/pvrtex/pvrtex ...")` with
@@ -66,6 +66,15 @@ The prebuilt elf is bundled gzipped (`data/<name>.elf.gz`) and inflated in the
 page with `DecompressionStream` to make `1ST_READ.BIN`. Like the Makefiles do,
 the gzipped elf is also put on the disc as `<name>.elf.gz`, for matching
 symbols.
+
+## Discs of 2 GB and more
+
+mkdcdisc holds the data track in a `std::vector`, which cannot reach 2 GB in
+32-bit wasm. `mkdcdisc64` is the same program built with `-sMEMORY64`; the
+page uses it when the repacked files add up to about 2 GB or more (large mods,
+Miami). That needs a browser with WebAssembly Memory64 (Chrome/Edge 133+,
+Firefox 134+). Without it the page shows a warning and still tries the 32-bit
+build, which only succeeds if the image ends up just under 2 GB.
 
 ## Mods
 

@@ -147,6 +147,7 @@ export async function startApp({ title, required }) {
     phases.clear();
     logEl.textContent = '';
     $('error').style.display = 'none';
+    $('notice').style.display = 'none';
     $('result').style.display = 'none';
     if (state.resultUrl) { URL.revokeObjectURL(state.resultUrl); state.resultUrl = null; }
     setRunning(true);
@@ -158,7 +159,9 @@ export async function startApp({ title, required }) {
       audio: $('for-disc').value[0], padding: $('for-disc').value[1] === 'p',
       format: $('for-disc').value[1] === 'd' ? 'dsiso' : 'cdi',
       elf: $('elf').files[0] || null, onProgress, onLog: log,
+      onNotice: (text) => { const n = $('notice'); n.textContent = '⚠ ' + text; n.style.display = 'block'; },
       keepTree: !!window.__keepTree, // automated tests inspect the repacked files
+      no64: !!window.__noWasm64,     // ... and exercise the 32-bit fallback
     });
     window.__repacker = repacker; // for debugging / automated tests
     log(`${manifest.projectName} ${manifest.gitVersion}: ${size} parallel jobs` +
