@@ -55,6 +55,11 @@ Audio quality is the Makefile's `FOR_DISC` (0 stereo, 2 mono, 1 mono at a
 quarter of the sample rate); each is offered without data track padding (ODE /
 emulator, the Makefile's `-N`) and with it (CD-R).
 
+There is also a DreamShell `.iso` for each audio quality, the equivalent of
+`make dsiso-prebuilt`: the same files and scrambled `1ST_READ.BIN` as a plain
+ISO at LBA 0. mkdcdisc has no `.iso` output format, so it is run with
+`-L data-data --dump-iso` and the `.cdi` it also produces is discarded.
+
 ## Executable
 
 The prebuilt elf is bundled gzipped (`data/<name>.elf.gz`) and inflated in the

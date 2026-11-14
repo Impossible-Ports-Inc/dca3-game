@@ -12,6 +12,7 @@
 //   outputs: ['out/a.txd']      files to return (relative to /work)
 //   outputDir: { dir, only? }   return every file (or just the `only` names) of a directory
 //   sink:    'big.cdi'          this output is streamed into a Blob instead of memory
+//   discard: ['unused.bin']     outputs the tool insists on writing but nobody wants
 // }
 // returns { code, outputs: [{ path, data }], sink?: Blob, log }
 
@@ -51,11 +52,11 @@ const dirname = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
 // A write-only character device that turns sequential writes into a Blob,
 // so a ~1GB disc image never has to sit in the wasm heap or in MEMFS.
-function makeSink(FS, path, major) {
+function makeSink(FS, path, major, discard = false) {
   const CHUNK = 16 << 20;
   const parts = [];
   let buf = new Uint8Array(CHUNK), used = 0, total = 0;
-  const flush = () => { if (used) { parts.push(new Blob([buf.subarray(0, used)])); used = 0; } };
+  const flush = () => { if (used) { if (!discard) parts.push(new Blob([buf.subarray(0, used)])); used = 0; } };
   const dev = FS.makedev(major, 0);
   FS.registerDevice(dev, {
     open(stream) { stream.seekable = true; },
@@ -190,6 +191,10 @@ export async function runTool(baseUrl, job) {
     mkdirp(FS, '/work/' + dirname(job.sink));
     sink = makeSink(FS, '/work/' + job.sink, 64);
   }
+  (job.discard || []).forEach((p, i) => {
+    mkdirp(FS, '/work/' + dirname(p));
+    makeSink(FS, '/work/' + p, 65 + i, true);
+  });
   FS.chdir('/work');
 
   let code;

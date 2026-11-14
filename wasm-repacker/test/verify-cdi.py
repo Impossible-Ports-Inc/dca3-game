@@ -38,7 +38,7 @@ root = pvd[156:190]
 root_lba, root_size = struct.unpack_from('<I', root, 2)[0], struct.unpack_from('<I', root, 10)[0]
 # multisession image: LBAs are absolute, the track starts at `start`
 start = root_lba - 20
-for cand in range(root_lba - 64, root_lba - 16):
+for cand in [0] + list(range(root_lba - 64, root_lba - 16)):
     d = sector(root_lba - cand)
     if cand >= 0 and d[0] and struct.unpack_from('<I', d, 2)[0] == root_lba and d[32] == 1 and d[33] == 0:
         start = cand; break

@@ -25,6 +25,7 @@ export class Repacker {
   // opts: { manifest, dataUrl, pool, game: FileSet, mod?: FileSet, elf?: Blob,
   //         audio: '0'|'1'|'2'   stream quality, the Makefile's FOR_DISC value
   //         padding: bool        pad the data track for burning to CD-R (off for ODEs/emulators)
+  //         format: 'cdi' | 'dsiso'   .cdi, or a plain .iso for DreamShell (the dsiso-prebuilt target)
   //         onProgress(phase, done, total), onLog(text) }
   constructor(opts) {
     Object.assign(this, opts);
@@ -335,7 +336,13 @@ export class Repacker {
 
   // ---- disc image --------------------------------------------------------
 
-  async buildCdi() {
+  // .cdi: mkdcdisc, as in the $(PROJECT_NAME)-prebuilt.cdi target.
+  // DreamShell .iso: what $(PROJECT_NAME)-prebuilt.ds.iso makes with mkisofs, i.e. the same
+  // tree and (scrambled) 1ST_READ.BIN as a plain single-session ISO starting at LBA 0, never
+  // padded. mkdcdisc has no .iso output format, but its data/data layout masters the data
+  // track at LBA 0 and --dump-iso writes that track out; the .cdi it also makes is dropped.
+  async buildDisc() {
+    const dsiso = this.format === 'dsiso';
     const m = this.manifest, phase = 'Disc image';
     this._tick(phase, 1);
     const elf = await this.getElf();
@@ -347,15 +354,18 @@ export class Repacker {
     }
     // Without the no-padding flag mkdcdisc pads the data track up to a 74 minute disc.
     const noPadFlag = Object.values(m.discModes).map((d) => d.padOption).find(Boolean) || '-N';
-    const pad = this.padding ? '' : noPadFlag;
+    const pad = this.padding && !dsiso ? '' : noPadFlag;
     if (!pad) blocks = Math.max(blocks, 333000);
     blocks += 32768 + 2048;
-    const name = `${m.projectName}.cdi`;
-    const args = ['-e', '/blob/game.elf', '-o', name, '-D', '/blob/disc',
+    const cdi = `${m.projectName}.cdi`, iso = `${m.projectName}.iso`;
+    const name = dsiso ? `${m.projectName}.ds.iso` : cdi;
+    const args = ['-e', '/blob/game.elf', '-o', cdi, '-D', '/blob/disc',
       ...(pad ? [pad] : []), '-n', m.projectName, '-a', m.teamName, '-s', m.discSerial, '-r', m.releaseDate,
+      ...(dsiso ? ['-L', 'data-data', '--dump-iso'] : []),
       '--allow-overwrite', '--no-banner', '--color', 'never'];
     const r = await this._run(phase, {
-      tool: 'mkdcdisc', args, files, sink: name, wantLog: true,
+      tool: 'mkdcdisc', args, files, wantLog: true,
+      ...(dsiso ? { sink: iso, discard: [cdi] } : { sink: cdi }),
       env: { MKDCDISC_FIFO_BLOCKS: String(blocks) },
     }, { mem: blocks * 2048 * 3, priority: 20 });
     this.log(r.log.split('\n').map((l) => l.split('\r').pop().replace(/\s+\d+%.*$/, '')).filter((l) => l.trim()).join('\n'));
@@ -378,7 +388,7 @@ export class Repacker {
     for (const b of this.out.values()) total += b.size;
     this.log(`Repack completed: ${this.out.size} files, ${(total / 2 ** 20).toFixed(1)} MB ` +
       `(${((performance.now() - t0) / 1000).toFixed(0)} s)`);
-    const cdi = await this.buildCdi();
+    const cdi = await this.buildDisc();
     if (!this.keepTree) this.out.clear(); // let the browser release the intermediate files
     this.log(`${cdi.name}: ${(cdi.blob.size / 2 ** 20).toFixed(1)} MB, total time ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     return cdi;

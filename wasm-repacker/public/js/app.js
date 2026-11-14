@@ -156,6 +156,7 @@ export async function startApp({ title, required }) {
     const repacker = new Repacker({
       manifest, dataUrl, pool: state.pool, game: state.game, mod: state.mod,
       audio: $('for-disc').value[0], padding: $('for-disc').value[1] === 'p',
+      format: $('for-disc').value[1] === 'd' ? 'dsiso' : 'cdi',
       elf: $('elf').files[0] || null, onProgress, onLog: log,
       keepTree: !!window.__keepTree, // automated tests inspect the repacked files
     });

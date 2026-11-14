@@ -10,7 +10,7 @@
 <body>
 <main>
   <h1>DCA3 repacker <small id="version"></small></h1>
-  <p class="lead">Converts your own copy of the PC game into a Dreamcast <code>.cdi</code>, right in the browser.
+  <p class="lead">Converts your own copy of the PC game into a Dreamcast disc image (<code>.cdi</code>, or <code>.iso</code> for DreamShell), right in the browser.
     Nothing is uploaded: every file is processed locally on your machine.</p>
 
   <div class="drops">
@@ -41,11 +41,16 @@
           <option value="2p">CD-R: mono audio (~700 MB)</option>
           <option value="1p">CD-R: mono low-rate audio (~700 MB)</option>
         </optgroup>
+        <optgroup label="DreamShell (.iso, no padding)">
+          <option value="0d">DreamShell ISO: stereo audio, best quality (~700 MB)</option>
+          <option value="2d">DreamShell ISO: mono audio (~415 MB)</option>
+          <option value="1d">DreamShell ISO: mono low-rate audio (~195 MB)</option>
+        </optgroup>
       </select>
     </label>
     <label>Parallel jobs <input type="number" id="jobs" min="1" max="64"></label>
     <label>Custom executable (.elf, optional) <input type="file" id="elf" accept=".elf"></label>
-    <button id="start" disabled>Build .cdi</button>
+    <button id="start" disabled>Build disc image</button>
     <button id="cancel" class="secondary" hidden>Cancel</button>
   </div>
 
