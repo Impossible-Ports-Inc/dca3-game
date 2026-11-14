@@ -34,11 +34,12 @@ export class ToolPool {
     return this._spawn();
   }
 
-  // job: see tool-runner.js. opts: { mem: estimated bytes, priority: higher runs first }
-  run(job, { mem = 64 << 20, priority = 0 } = {}) {
+  // job: see tool-runner.js.
+  // opts: { mem: estimated bytes, priority: higher runs first, onProgress: for jobs with progress: true }
+  run(job, { mem = 64 << 20, priority = 0, onProgress } = {}) {
     if (this.dead) return Promise.reject(this.dead);
     return new Promise((resolve, reject) => {
-      this.queue.push({ job, mem, priority, resolve, reject, seq: this.nextId });
+      this.queue.push({ job, mem, priority, onProgress, resolve, reject, seq: this.nextId });
       this.queue.sort((a, b) => b.priority - a.priority || a.seq - b.seq);
       this.nextId++;
       this._pump();
@@ -66,6 +67,7 @@ export class ToolPool {
   _done(w, msg) {
     const item = this.pending.get(msg.id);
     if (!item) return;
+    if (msg.progress) { item.onProgress?.(msg.progress); return; }
     this.pending.delete(msg.id);
     this.memInUse -= item.mem;
     const outOfMemory = msg.error && /out of memory|cannot allocate|cannot enlarge|oom/i.test(msg.error);

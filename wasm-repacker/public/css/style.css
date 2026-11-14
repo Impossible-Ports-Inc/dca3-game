@@ -38,7 +38,7 @@ button {
 button:disabled { background: var(--line); color: var(--dim); cursor: not-allowed; }
 button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
 #progress { margin: 8px 0 14px; display: grid; gap: 8px; }
-.phase { display: grid; grid-template-columns: 150px 1fr 110px; gap: 10px; align-items: center; font-size: 13px; }
+.phase { display: grid; grid-template-columns: 150px 1fr 140px; gap: 10px; align-items: center; font-size: 13px; }
 .phase .bar { height: 10px; background: var(--panel); border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
 .phase .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .phase.done .bar i { background: var(--ok); }

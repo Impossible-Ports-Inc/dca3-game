@@ -14,6 +14,8 @@
 //   sink:    'big.cdi'          this output is streamed into a Blob instead of memory
 //   discard: ['unused.bin']     outputs the tool insists on writing but nobody wants
 //   ownMemory: true             the tool brings its own memory (the 64-bit mkdcdisc64)
+//   progress: true              report "Step...  42%" style terminal output as it is printed,
+//                               through the onProgress({ label, percent }) argument
 // }
 // returns { code, outputs: [{ path, data }], sink?: Blob, log }
 
@@ -89,7 +91,7 @@ function makeSink(FS, path, major, discard = false) {
 
 // WORKERFS does one synchronous blob read per read() call, which is very slow
 // for tools that read in small pieces (iostreams use 4KB). Read ahead instead.
-function addReadAhead(WORKERFS) {
+function addReadAhead(WORKERFS, onRead) {
   const WINDOW = 8 << 20;
   const reader = new FileReaderSync();
   let cache = null; // { node, pos, data }
@@ -102,12 +104,14 @@ function addReadAhead(WORKERFS) {
       const data = new Uint8Array(reader.readAsArrayBuffer(node.contents.slice(position, upto)));
       if (end - position >= WINDOW) { // big read: no point in caching
         buffer.set(data, offset);
+        onRead?.(data.length);
         return data.length;
       }
       cache = { node, pos: position, data };
     }
     const from = position - cache.pos;
     buffer.set(cache.data.subarray(from, from + (end - position)), offset);
+    onRead?.(end - position);
     return end - position;
   };
 }
@@ -136,9 +140,39 @@ function acquireMemory() {
   return memory;
 }
 
-export async function runTool(baseUrl, job) {
+// Terminal-style output, character by character: a progress line is rewritten in place
+// with '\r' ("Writing disc image...   42%") and only ends in '\n' when the step is done.
+function progressOutput(log, onProgress) {
+  const decoder = new TextDecoder();
+  let bytes = [];
+  let last = '';
+  let redrawn = false; // the current line has been rewritten with '\r'
+  const segment = () => {
+    const text = decoder.decode(new Uint8Array(bytes));
+    bytes = [];
+    if (text.trim()) last = text;
+    const m = /^\s*(.*?)\.\.\.\s*(?:(\d+)%|(Done\.))?/.exec(text);
+    if (m && m[1]) onProgress?.({ label: m[1], percent: m[3] ? 100 : m[2] ? Number(m[2]) : 0 });
+  };
+  return (ch) => {
+    if (ch === null || ch === undefined) return;
+    if (ch === 10) { segment(); if (last) log.push(last); last = ''; redrawn = false; }
+    else if (ch === 13) { segment(); redrawn = true; }
+    else {
+      bytes.push(ch);
+      // a step announces itself ("Gathering input files...") before it starts working
+      const n = bytes.length;
+      if (!redrawn && ch === 46 && n > 3 && bytes[n - 2] === 46 && bytes[n - 3] === 46) {
+        onProgress?.({ label: decoder.decode(new Uint8Array(bytes.slice(0, n - 3))).trim(), percent: 0 });
+      }
+    }
+  };
+}
+
+export async function runTool(baseUrl, job, onProgress) {
   const { factory, wasmModule } = await loadTool(baseUrl, job.tool);
   const log = [];
+  const output = job.progress ? progressOutput(log, onProgress) : null;
   const wasmMemory = job.ownMemory ? null : acquireMemory();
   let instantiateFailed;
   const failed = new Promise((_, reject) => { instantiateFailed = reject; });
@@ -147,7 +181,17 @@ export async function runTool(baseUrl, job) {
     ...(wasmMemory ? { wasmMemory } : {}),
     thisProgram: job.tool,
     // The environment is captured during startup, so it has to be set before the runtime initializes.
-    preRun: [(mod) => Object.assign(mod.ENV, job.env || {})],
+    preRun: [(mod) => {
+      Object.assign(mod.ENV, job.env || {});
+      if (output) {
+        // Keep stdout/stderr terminals (the tool only prints percentages to a terminal),
+        // but see every character as it is written instead of whole lines.
+        for (const ops of [mod.TTY.default_tty_ops, mod.TTY.default_tty1_ops]) {
+          ops.put_char = (tty, ch) => output(ch);
+          ops.fsync = () => {};
+        }
+      }
+    }],
     print: (s) => { log.push(s); if (job.echo) console.log(s); },
     printErr: (s) => log.push(s),
     instantiateWasm(imports, done) {
@@ -181,7 +225,18 @@ export async function runTool(baseUrl, job) {
     }
   }
   if (blobs.length) {
-    addReadAhead(M.WORKERFS);
+    // With `progress`, how much of the input has been read so far is reported as well.
+    let onRead;
+    if (job.progress && onProgress) {
+      const total = blobs.reduce((n, b) => n + b.data.size, 0) || 1;
+      let read = 0, shown = -1;
+      onRead = (n) => {
+        read += n;
+        const percent = Math.min(100, Math.floor(100 * read / total));
+        if (percent !== shown) { shown = percent; onProgress({ label: 'Reading input files', percent }); }
+      };
+    }
+    addReadAhead(M.WORKERFS, onRead);
     FS.mount(M.WORKERFS, { blobs }, '/blob');
   }
 

@@ -388,7 +388,22 @@ export class Repacker {
   async buildDisc() {
     const dsiso = this.format === 'dsiso';
     const m = this.manifest, phase = 'Disc image';
-    this._tick(phase, 1);
+    // mkdcdisc's own steps, mapped onto one bar: [step, short label, from %, to %]
+    const steps = [
+      [/^Reading input files/, 'copying files', 0, 50], [/^Padding/, 'padding', 50, 55],
+      [/^Generating data track/, 'building ISO', 55, 70], [/^Writing disc image/, 'writing image', 70, 100],
+    ];
+    const show = (done, label) => {
+      this.progress.set(phase, { done, total: 100 });
+      this.onProgress?.(phase, done, 100, label);
+    };
+    const onProgress = ({ label, percent }) => {
+      const step = steps.find(([re]) => re.test(label));
+      if (!step) return;
+      const [, short, from, to] = step;
+      show(Math.round(from + (to - from) * percent / 100), `${short}${percent ? ` ${percent}%` : ''}`);
+    };
+    show(0, 'starting');
     const elf = await this.getElf();
     const files = dsiso
       ? [{ path: 'game.bin', data: new Blob([await elfToBin(elf)]) }]
@@ -423,10 +438,11 @@ export class Repacker {
     }
     let r;
     try {
-      r = await this._run(phase, {
-        tool: use64 ? 'mkdcdisc64' : 'mkdcdisc', ownMemory: use64, args, files, wantLog: true,
+      r = await this.pool.run({
+        tool: use64 ? 'mkdcdisc64' : 'mkdcdisc', ownMemory: use64, args, files, wantLog: true, progress: true,
         ...(dsiso ? { sink: iso, discard: [cdi] } : { sink: cdi }),
-      }, { mem: bytes * 2 + (256 << 20), priority: 20 });
+      }, { mem: bytes * 2 + (256 << 20), priority: 20, onProgress });
+      show(100, 'done');
     } catch (e) {
       if (big && !use64) {
         throw new Error('The disc is too big for the 32-bit disc builder, and this browser has no 64-bit ' +
@@ -435,7 +451,7 @@ export class Repacker {
       }
       throw e;
     }
-    this.log(r.log.split('\n').map((l) => l.split('\r').pop().replace(/\s+\d+%.*$/, '')).filter((l) => l.trim()).join('\n'));
+    this.log(r.log.split('\n').filter((l) => l.trim()).join('\n'));
     // e.g. "Warning: the disc is N sectors, M past the 360000 an 80-minute CD-R holds. ..."
     const warning = (/Warning: ([^]*?(?:media|disc)\.)/.exec(r.log) || [])[1]?.replace(/\s+/g, ' ') || null;
     return { name, blob: r.sink, warning, notice };

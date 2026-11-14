@@ -117,7 +117,7 @@ export async function startApp({ title, required }) {
   const logEl = $('log');
   const log = (text) => { logEl.textContent += text + '\n'; logEl.scrollTop = logEl.scrollHeight; };
   const phases = new Map();
-  const onProgress = (phase, done, total) => {
+  const onProgress = (phase, done, total, label) => {
     let row = phases.get(phase);
     if (!row) {
       row = document.createElement('div');
@@ -128,7 +128,7 @@ export async function startApp({ title, required }) {
       phases.set(phase, row);
     }
     row.querySelector('i').style.width = total ? `${(100 * done / total).toFixed(1)}%` : '0';
-    row.querySelector('.count').textContent = `${done} / ${total}`;
+    row.querySelector('.count').textContent = label ?? `${done} / ${total}`;
     row.classList.toggle('done', total > 0 && done >= total);
   };
 

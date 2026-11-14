@@ -42,7 +42,7 @@ try {
   const timer = setInterval(async () => {
     const rows = await page.$$eval('.phase', (els) => els.map((e) => e.querySelector('.name').textContent + ' ' + e.querySelector('.count').textContent).join(' | ')).catch(() => '');
     console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${rows}`);
-  }, 15000);
+  }, Number(process.env.TICK || 15000));
   await page.waitForFunction(() => window.__result || window.__error, null, { timeout: 60 * 60 * 1000 });
   clearInterval(timer);
   console.log(await page.textContent('#log'));
